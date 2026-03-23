@@ -1,0 +1,423 @@
+openapi: 3.0.3
+
+info:
+  title: Mini Event Management System API
+  description: |
+    A RESTful API for browsing events, booking tickets, and recording attendance.
+    Built with Node.js (Express) and MySQL.
+  version: 1.0.0
+  contact:
+    name: API Support
+
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+
+tags:
+  - name: Events
+    description: Event management
+  - name: Bookings
+    description: Ticket booking
+  - name: Users
+    description: User-specific queries
+  - name: Health
+    description: Server health check
+
+paths:
+
+  # ─────────────────────────────────────────────────────────────────────────
+  /events:
+  # ─────────────────────────────────────────────────────────────────────────
+    get:
+      tags: [Events]
+      summary: List all upcoming events
+      description: Returns all events whose date is in the future, sorted ascending by date.
+      responses:
+        "200":
+          description: List of upcoming events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventListResponse"
+              example:
+                success: true
+                data:
+                  - id: 1
+                    title: Tech Conference 2025
+                    description: Annual technology conference.
+                    date: "2025-09-15T09:00:00.000Z"
+                    total_capacity: 500
+                    remaining_tickets: 498
+                    created_at: "2025-01-01T10:00:00.000Z"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    post:
+      tags: [Events]
+      summary: Create a new event
+      description: Creates an event with title, optional description, a future date, and capacity.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEventRequest"
+            example:
+              title: "Node.js Workshop"
+              description: "Hands-on Node.js workshop for beginners."
+              date: "2025-12-01T10:00:00.000Z"
+              capacity: 50
+      responses:
+        "201":
+          description: Event created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SingleEventResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  /events/{id}/attendance:
+  # ─────────────────────────────────────────────────────────────────────────
+    post:
+      tags: [Events]
+      summary: Check in attendee with booking code
+      description: |
+        Validates a booking code for the specified event, records the attendee's
+        entry time, and returns statistics (total bookings, total checked-in).
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttendanceRequest"
+            example:
+              booking_code: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        "201":
+          description: Check-in successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Already checked in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                error: "This ticket was already checked in at 2025-09-15 09:05:00."
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  /bookings:
+  # ─────────────────────────────────────────────────────────────────────────
+    post:
+      tags: [Bookings]
+      summary: Book a ticket
+      description: |
+        Books a ticket for a user. Checks availability and decrements
+        `remaining_tickets` inside a database transaction to prevent race conditions.
+        Returns a unique `booking_code` (UUID v4) for event check-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBookingRequest"
+            example:
+              user_id: 1
+              event_id: 2
+      responses:
+        "201":
+          description: Booking confirmed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingResponse"
+              example:
+                success: true
+                data:
+                  booking_id: 42
+                  user_id: 1
+                  event_id: 2
+                  event_title: "Music Festival"
+                  booking_code: "550e8400-e29b-41d4-a716-446655440000"
+                  message: "Booking confirmed! Use your booking_code to check in at the event."
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: No tickets remaining or duplicate booking
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                success: false
+                error: "No tickets remaining for this event."
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  /users/{id}/bookings:
+  # ─────────────────────────────────────────────────────────────────────────
+    get:
+      tags: [Users]
+      summary: Get all bookings for a user
+      description: Returns the user profile and all bookings they have made, including full event details.
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: User bookings retrieved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserBookingsResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  /health:
+  # ─────────────────────────────────────────────────────────────────────────
+    get:
+      tags: [Health]
+      summary: Health check
+      responses:
+        "200":
+          description: Server is running
+          content:
+            application/json:
+              example:
+                status: ok
+                timestamp: "2025-06-01T12:00:00.000Z"
+
+# ─────────────────────────────────────────────────────────────────────────────
+components:
+# ─────────────────────────────────────────────────────────────────────────────
+
+  parameters:
+    EventId:
+      name: id
+      in: path
+      required: true
+      description: Numeric event ID
+      schema:
+        type: integer
+        example: 1
+
+    UserId:
+      name: id
+      in: path
+      required: true
+      description: Numeric user ID
+      schema:
+        type: integer
+        example: 1
+
+  schemas:
+
+    # ── Request Bodies ────────────────────────────────────────────────────
+
+    CreateEventRequest:
+      type: object
+      required: [title, date, capacity]
+      properties:
+        title:
+          type: string
+          minLength: 2
+          maxLength: 255
+          example: "Tech Conference 2025"
+        description:
+          type: string
+          maxLength: 5000
+          example: "Annual technology conference covering AI, Cloud, and DevOps."
+        date:
+          type: string
+          format: date-time
+          description: Must be a future datetime (ISO 8601)
+          example: "2025-09-15T09:00:00.000Z"
+        capacity:
+          type: integer
+          minimum: 1
+          example: 500
+
+    CreateBookingRequest:
+      type: object
+      required: [user_id, event_id]
+      properties:
+        user_id:
+          type: integer
+          minimum: 1
+          example: 1
+        event_id:
+          type: integer
+          minimum: 1
+          example: 2
+
+    AttendanceRequest:
+      type: object
+      required: [booking_code]
+      properties:
+        booking_code:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+
+    # ── Domain Objects ────────────────────────────────────────────────────
+
+    Event:
+      type: object
+      properties:
+        id:                 { type: integer, example: 1 }
+        title:              { type: string,  example: "Tech Conference 2025" }
+        description:        { type: string,  example: "Annual technology conference." }
+        date:               { type: string, format: date-time }
+        total_capacity:     { type: integer, example: 500 }
+        remaining_tickets:  { type: integer, example: 498 }
+        created_at:         { type: string, format: date-time }
+
+    Booking:
+      type: object
+      properties:
+        booking_id:          { type: integer, example: 42 }
+        booking_code:        { type: string, format: uuid }
+        booking_date:        { type: string, format: date-time }
+        event_id:            { type: integer, example: 2 }
+        event_title:         { type: string,  example: "Music Festival" }
+        event_description:   { type: string }
+        event_date:          { type: string, format: date-time }
+        total_capacity:      { type: integer }
+        remaining_tickets:   { type: integer }
+
+    # ── Response Envelopes ─────────────────────────────────────────────────
+
+    EventListResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Event"
+
+    SingleEventResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data:    { $ref: "#/components/schemas/Event" }
+
+    BookingResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data:
+          type: object
+          properties:
+            booking_id:   { type: integer }
+            user_id:      { type: integer }
+            event_id:     { type: integer }
+            event_title:  { type: string }
+            booking_code: { type: string, format: uuid }
+            message:      { type: string }
+
+    UserBookingsResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data:
+          type: object
+          properties:
+            user:
+              type: object
+              properties:
+                id:    { type: integer }
+                name:  { type: string }
+                email: { type: string }
+            bookings:
+              type: array
+              items:
+                $ref: "#/components/schemas/Booking"
+
+    AttendanceResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data:
+          type: object
+          properties:
+            message:          { type: string }
+            attendee:
+              type: object
+              properties:
+                name:  { type: string }
+                email: { type: string }
+            event_id:         { type: integer }
+            booking_id:       { type: integer }
+            entry_time:       { type: string, format: date-time }
+            total_bookings:   { type: integer, description: "Total tickets booked for this event" }
+            total_checked_in: { type: integer, description: "Total attendees checked in so far" }
+
+    ErrorResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        error:   { type: string,  example: "Descriptive error message." }
+
+    ValidationErrorResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        error:   { type: string,  example: "Validation failed" }
+        details:
+          type: array
+          items: { type: string }
+          example: ['"date" must be a future date', '"capacity" is required']
+
+  # ── Shared Response Definitions ──────────────────────────────────────────
+
+  responses:
+    ValidationError:
+      description: Request body failed validation
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ValidationErrorResponse"
+
+    NotFound:
+      description: Requested resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            error: "Event not found."
+
+    InternalError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            error: "Internal server error"
